@@ -45,6 +45,30 @@ void main() {
     }
   });
 
+  test('a page may leave the photo on two sides', () {
+    const poses = [
+      Quad(Offset(-.05, -.06), Offset(.9, -.04), Offset(.93, .9), Offset(-.04, .92)),
+      Quad(Offset(-.05, .08), Offset(1.05, .1), Offset(1.06, .92), Offset(-.06, .9)),
+      Quad(Offset(.1, -.05), Offset(.9, -.05), Offset(.93, 1.05), Offset(.07, 1.05)),
+    ];
+    for (final pose in poses) {
+      for (final colour in [desk, bgr(135, 135, 135)]) {
+        final found = findPage(photograph(drawPage(1000, 1414), pose, colour))!;
+        for (var i = 0; i < 4; i++) {
+          final p = pose.points[i];
+          final visible = Offset(p.dx.clamp(0, 1), p.dy.clamp(0, 1));
+          expect((found.points[i] - visible).distance, lessThan(.012));
+        }
+      }
+    }
+  });
+
+  test('a letterhead on a page without background is not cut off', () {
+    final page = drawPage(1000, 1414);
+    cv.rectangle(page, cv.Rect(0, 0, 1000, 150), bgr(150, 90, 30), thickness: -1);
+    expect(findPage(page), isNull);
+  });
+
   test('a table on a page without background is not a page', () {
     expect(findPage(withTable(drawPage(1000, 1414))), isNull);
   });
@@ -117,7 +141,10 @@ void main() {
       await until(t, () => quad().distanceTo(samplePose) < .006);
       await until(t, () => find.byType(LinearProgressIndicator).evaluate().isEmpty);
       await t.tap(find.text('Tự động cắt'));
-      await until(t, () => find.text('Trang đã được cắt sát rồi').evaluate().isNotEmpty);
+      await until(
+        t,
+        () => find.text('Trang đã được cắt sát và thẳng rồi').evaluate().isNotEmpty,
+      );
     });
 
     testWidgets('half of a book never grows back to the spread', (t) async {

@@ -23,7 +23,7 @@ CMake and Ninja are required (`brew install cmake ninja`): `dartcv4` compiles Op
 
 ## Architecture
 
-**Pages are non-destructive.** Each `ScanPage` keeps the untouched photo (`original`) and a `PageEdit` (crop quad, quarter turns, filter, kind). `image` and `thumb` are always re-rendered from those by `renderPage`: flatten, then rotate, then filter. New edits should become fields of `PageEdit`, never modifications of the rendered image.
+**Pages are non-destructive.** Each `ScanPage` keeps the untouched photo (`original`) and a `PageEdit` (crop quad, quarter turns, filter, kind). `image` and `thumb` are always re-rendered from those by `renderPage`: flatten, then straighten by `skew`, then rotate, then filter. New edits should become fields of `PageEdit`, never modifications of the rendered image.
 
 **`Library` (`lib/data/library.dart`) is the only state holder.** It is a `ChangeNotifier` created in `main` and passed to screens through constructors; there is no state management package. All mutations go through its methods, which end in `_changed()` (notify listeners and save).
 
@@ -38,6 +38,7 @@ CMake and Ninja are required (`brew install cmake ninja`): `dartcv4` compiles Op
 **Imaging (`lib/imaging`)** uses OpenCV through `dartcv4`. The public async functions at the top of `processor.dart` wrap work in `Isolate.run`; the synchronous functions below them must not be called from the UI isolate. Pass paths, bytes and plain values between isolates, not `cv.Mat`.
 
 - `Quad` holds corners normalised to 0..1, clockwise from the top left. Call `scale` before pixel-based methods such as `flatSize` and `paperSize`.
+- `measureSkew` (`deskew.dart`) reads the slant from text lines and rules, not from the paper edge. `Library` measures it in `addPage`, in `findCrop` and after a manual crop (`editPage(straighten: true)`); ID cards are left out.
 - Morphology calls need `borderType: cv.BORDER_REPLICATE`; the binding's default treats the outside as black and draws a false frame.
 - `detectPage` serves live camera frames; stored photos use `findPage`, which fits the sides to the paper at a higher resolution and rejects printed frames such as tables. `recropPage` (button "Tự động cắt") also searches inside the current crop, and only there for book halves. Live frames are one plane: luminance on Android (in sensor orientation, so the quad is rotated afterwards) and BGRA on iOS.
 - Only `imgproc` and `imgcodecs` are compiled in. Using another OpenCV module means adding it to `hooks.user_defines.dartcv4.include_modules` in `pubspec.yaml`.

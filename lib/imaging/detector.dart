@@ -22,7 +22,7 @@ Quad? detectPage(cv.Mat image) => _candidates(image).firstOrNull?.quad;
 /// to the paper edge at a higher resolution, and frames printed on the paper,
 /// such as tables, are not mistaken for a page.
 Quad? findPage(cv.Mat image) {
-  final candidates = _candidates(image);
+  final candidates = _candidates(image, cutOff: true);
   if (candidates.isEmpty) return null;
   final k = math.min(1.0, _refineSize / math.max(image.cols, image.rows));
   final fine = cv.gaussianBlur(
@@ -83,7 +83,8 @@ bool _inside(Quad q, Offset o) {
   return true;
 }
 
-List<_Candidate> _candidates(cv.Mat image) {
+/// With [cutOff], pages that leave the photo on two sides are considered too.
+List<_Candidate> _candidates(cv.Mat image, {bool cutOff = false}) {
   final k = _workSize / math.max(image.cols, image.rows);
   final w = math.max(1, (image.cols * k).round());
   final h = math.max(1, (image.rows * k).round());
@@ -111,10 +112,23 @@ List<_Candidate> _candidates(cv.Mat image) {
       cv.threshold(clean, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU).$2,
     ];
     final edges = Uint8List.fromList(masks[0].data);
+    if (cutOff) {
+      // The frame closes the outline of a page that runs out of the photo.
+      for (final open in masks.sublist(0, 2)) {
+        masks.add(
+          cv.rectangle(
+            open.clone(),
+            cv.Rect(0, 0, w, h),
+            cv.Scalar(255, 0, 0, 0),
+            thickness: 2,
+          ),
+        );
+      }
+    }
     for (final mask in masks) {
       final (contours, _) = cv.findContours(mask, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
       for (var i = 0; i < contours.length; i++) {
-        found.addAll(_evaluate(contours[i], edges, w, h));
+        found.addAll(_evaluate(contours[i], edges, w, h, cutOff ? 2 : 1));
       }
     }
   }
@@ -138,7 +152,13 @@ class _Candidate {
   final double score;
 }
 
-List<_Candidate> _evaluate(cv.VecPoint contour, Uint8List edges, int w, int h) {
+List<_Candidate> _evaluate(
+  cv.VecPoint contour,
+  Uint8List edges,
+  int w,
+  int h,
+  int maxCut,
+) {
   if (contour.length < 4) return const [];
   final box = cv.boundingRect(contour);
   if (box.width * box.height < w * h * .1) return const [];
@@ -161,7 +181,7 @@ List<_Candidate> _evaluate(cv.VecPoint contour, Uint8List edges, int w, int h) {
     if (poly != null) Quad.ordered(corners(poly)),
     ?_withoutCutCorners(corners(cv.approxPolyDP(hull, .008 * perimeter, true)), w, h),
   ];
-  return [for (final q in quads) ?_rate(q, hullArea, edges, w, h)];
+  return [for (final q in quads) ?_rate(q, hullArea, edges, w, h, maxCut)];
 }
 
 /// Rebuilds the sheet behind an outline of five to eight sides, as left by a
@@ -194,7 +214,7 @@ Offset? _meet(Offset a, Offset b, Offset c, Offset d) {
   return a + u * ((e.dx * v.dy - e.dy * v.dx) / den);
 }
 
-_Candidate? _rate(Quad quad, double hullArea, Uint8List edges, int w, int h) {
+_Candidate? _rate(Quad quad, double hullArea, Uint8List edges, int w, int h, int maxCut) {
   if (!quad.isConvex) return null;
   final area = quad.area;
   final fit = math.min(area, hullArea) / math.max(area, hullArea);
@@ -217,13 +237,14 @@ _Candidate? _rate(Quad quad, double hullArea, Uint8List edges, int w, int h) {
   if (onFrame.length >= 3) return null;
 
   // A page running out of the photo has no edge there to be found. The other
-  // three sides then have to make the case, and for a large page only.
+  // sides then have to make the case, and for a large page only.
   final cut = [
     for (var i = 0; i < 4; i++)
       if (_alongFrame(p[i], p[(i + 1) % 4], w, h, mx, my)) i,
   ];
-  final skip = cut.length == 1 && area > w * h * .3 ? cut.single : null;
-  final support = _edgeSupport(p, edges, w, h, skip: skip) * (skip == null ? 1 : .9);
+  final large = area > w * h * (cut.length == 1 ? .3 : .5);
+  final skip = cut.length <= maxCut && large ? cut : const <int>[];
+  final support = _edgeSupport(p, edges, w, h, skip) * (1 - .1 * skip.length);
   if (support < .45) return null;
   return _Candidate(
     quad,
@@ -238,11 +259,11 @@ bool _alongFrame(Offset a, Offset b, int w, int h, double mx, double my) =>
     (a.dy > h - 1 - my && b.dy > h - 1 - my);
 
 /// Share of the outline that lies on a real edge, taking the weaker sides
-/// into account so one missing side is penalised. Side [skip] is left out.
-double _edgeSupport(List<Offset> p, Uint8List edges, int w, int h, {int? skip}) {
+/// into account so one missing side is penalised. Sides in [skip] are left out.
+double _edgeSupport(List<Offset> p, Uint8List edges, int w, int h, List<int> skip) {
   var total = 0.0, worst = 1.0;
   for (var i = 0; i < 4; i++) {
-    if (i == skip) continue;
+    if (skip.contains(i)) continue;
     final a = p[i], b = p[(i + 1) % 4];
     final n = math.max(8, ((b - a).distance / 3).round());
     var hit = 0;
@@ -259,7 +280,7 @@ double _edgeSupport(List<Offset> p, Uint8List edges, int w, int h, {int? skip}) 
       if (found) hit++;
     }
     final r = hit / (n + 1);
-    total += r / (skip == null ? 4 : 3);
+    total += r / (4 - skip.length);
     worst = math.min(worst, r);
   }
   return (total + worst) / 2;
@@ -294,7 +315,20 @@ _Candidate? _fitToPaper(_Pixels img, _Candidate candidate) {
   for (var i = 0; i < 4; i++) {
     final a = p[i], b = p[(i + 1) % 4];
     if (_alongFrame(a, b, w, h, mx, my)) {
-      lines.add((a, b));
+      // All of the paper that is in the photo, up to the last pixel.
+      Offset snap(Offset o) => Offset(
+        math.max(a.dx, b.dx) < mx
+            ? 0
+            : math.min(a.dx, b.dx) > w - 1 - mx
+            ? w.toDouble()
+            : o.dx,
+        math.max(a.dy, b.dy) < my
+            ? 0
+            : math.min(a.dy, b.dy) > h - 1 - my
+            ? h.toDouble()
+            : o.dy,
+      );
+      lines.add((snap(a), snap(b)));
       continue;
     }
     var line = _fitSide(img, a, b) ?? (a, b);

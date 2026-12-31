@@ -7,7 +7,7 @@ App Flutter quét tài liệu cho Android và iOS. Toàn bộ xử lý ảnh ch�
 - **Quét**: viền giấy hiện trực tiếp trên camera, tự nhận 4 góc, cắt và nắn phẳng. Có thể kéo góc/cạnh bằng tay với kính lúp.
 - **Chọn ảnh từ máy**: tự tìm trang văn bản và chỉ giữ lại phần trang. Ảnh đơn không tìm thấy viền thì mở màn hình cắt tay.
 - **Tự động chụp**: bật trong màn hình camera. Máy chụp khi trang nằm trọn trong khung, thẳng góc, đứng yên và rõ nét, rồi cho xem lại để dùng hoặc chụp lại.
-- **Tự động cắt**: nút trong màn hình trang tìm lại mép và góc giấy (kể cả góc gấp), cắt sát và nắn thẳng; có Hoàn tác.
+- **Tự động cắt**: nút trong màn hình trang tìm lại mép và góc giấy (kể cả góc gấp), cắt sát, nắn thẳng rồi căn theo dòng chữ và đường kẻ; có Hoàn tác.
 - **Chế độ**: đơn trang, nhiều trang, sách (tự tách trang trái/phải theo gáy), thẻ ID (hai mặt trên một tờ A4, đúng kích thước thật).
 - **Bộ lọc**: Gốc (mặc định), Magic Color, Làm sáng, Xám, Đen trắng. Ảnh gốc luôn được giữ nên chỉnh lại lúc nào cũng được.
 - **Tài liệu**: thêm, xóa, kéo thả sắp xếp trang; gộp nhiều tài liệu thành một.

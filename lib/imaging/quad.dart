@@ -8,14 +8,6 @@ class Quad {
 
   static const full = Quad(Offset.zero, Offset(1, 0), Offset(1, 1), Offset(0, 1));
 
-  /// Starting point for manual cropping when no page was detected.
-  static const inset = Quad(
-    Offset(.06, .06),
-    Offset(.94, .06),
-    Offset(.94, .94),
-    Offset(.06, .94),
-  );
-
   final Offset tl, tr, br, bl;
 
   List<Offset> get points => [tl, tr, br, bl];

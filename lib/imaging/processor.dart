@@ -8,6 +8,7 @@ import 'package:dartcv4/dartcv.dart' as cv;
 
 import '../models/models.dart';
 import 'auto_capture.dart';
+import 'deskew.dart';
 import 'detector.dart';
 import 'quad.dart';
 
@@ -124,6 +125,10 @@ double _sharpness(Uint8List px, int side) {
   return best;
 }
 
+/// Slant of the text inside [quad] of the photo at [path], see [measureSkew].
+Future<double> skewInFile(String path, Quad quad) =>
+    Isolate.run(() => measureSkew(_flatten(_read(path), quad)));
+
 /// Splits a photographed book spread into its left and right pages.
 Future<(Quad, Quad)> splitBook(String path, Quad quad) => Isolate.run(() {
   final img = _read(path);
@@ -216,7 +221,10 @@ cv.Mat _limit(cv.Mat m, int side) {
 }
 
 cv.Mat _geometry(cv.Mat img, PageEdit edit) {
-  final flat = _flatten(img, edit.quad, card: edit.kind == PageKind.idCard);
+  final flat = straighten(
+    _flatten(img, edit.quad, card: edit.kind == PageKind.idCard),
+    edit.skew,
+  );
   return switch (edit.turns % 4) {
     1 => cv.rotate(flat, cv.ROTATE_90_CLOCKWISE),
     2 => cv.rotate(flat, cv.ROTATE_180),

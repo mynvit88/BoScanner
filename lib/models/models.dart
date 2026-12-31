@@ -19,25 +19,32 @@ class PageEdit {
   const PageEdit({
     required this.quad,
     this.turns = 0,
+    this.skew = 0,
     this.filter = PageFilter.original,
     this.kind = PageKind.document,
   });
 
   final Quad quad;
   final int turns;
+
+  /// Slant of the text within [quad] in degrees, removed before turning.
+  final double skew;
   final PageFilter filter;
   final PageKind kind;
 
-  PageEdit copyWith({Quad? quad, int? turns, PageFilter? filter}) => PageEdit(
-    quad: quad ?? this.quad,
-    turns: (turns ?? this.turns) % 4,
-    filter: filter ?? this.filter,
-    kind: kind,
-  );
+  PageEdit copyWith({Quad? quad, int? turns, double? skew, PageFilter? filter}) =>
+      PageEdit(
+        quad: quad ?? this.quad,
+        turns: (turns ?? this.turns) % 4,
+        skew: skew ?? this.skew,
+        filter: filter ?? this.filter,
+        kind: kind,
+      );
 
   Map<String, dynamic> toJson() => {
     'quad': quad.toJson(),
     'turns': turns,
+    'skew': skew,
     'filter': filter.name,
     'kind': kind.name,
   };
@@ -45,6 +52,7 @@ class PageEdit {
   factory PageEdit.fromJson(Map<String, dynamic> j) => PageEdit(
     quad: Quad.fromJson(j['quad'] as List),
     turns: j['turns'] as int,
+    skew: (j['skew'] as num?)?.toDouble() ?? 0,
     filter: PageFilter.values.byName(j['filter'] as String),
     kind: PageKind.values.byName(j['kind'] as String),
   );

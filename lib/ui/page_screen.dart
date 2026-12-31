@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../data/library.dart';
-import '../imaging/detector.dart' show sameCrop;
 import '../imaging/processor.dart';
 import '../imaging/quad.dart';
 import '../models/models.dart';
@@ -54,7 +53,7 @@ class _PageScreenState extends State<PageScreen> {
     if (page == null) return;
     final e = page.edit;
     // Previews depend on the crop and rotation but not on the filter.
-    final key = '${page.id} ${e.quad.toJson()} ${e.turns}';
+    final key = '${page.id} ${e.quad.toJson()} ${e.turns} ${e.skew}';
     if (key == _previewKey) return;
     _previewKey = key;
     setState(() => _previews = null);
@@ -66,12 +65,16 @@ class _PageScreenState extends State<PageScreen> {
     }
   }
 
-  Future<void> _edit(PageEdit Function(PageEdit) change, {List<ScanPage>? pages}) async {
+  Future<void> _edit(
+    PageEdit Function(PageEdit) change, {
+    List<ScanPage>? pages,
+    bool straighten = false,
+  }) async {
     final targets = pages ?? [?_page];
     setState(() => _busy++);
     try {
       for (final p in targets) {
-        await widget.library.editPage(widget.docId, p.id, change);
+        await widget.library.editPage(widget.docId, p.id, change, straighten: straighten);
       }
     } catch (e) {
       debugPrint('Edit failed: $e');
@@ -94,7 +97,7 @@ class _PageScreenState extends State<PageScreen> {
       ),
     );
     if (quad != null && mounted) {
-      await _edit((e) => e.copyWith(quad: quad), pages: [page]);
+      await _edit((e) => e.copyWith(quad: quad), pages: [page], straighten: true);
     }
   }
 
@@ -103,34 +106,46 @@ class _PageScreenState extends State<PageScreen> {
     final page = _page;
     if (page == null || _busy > 0) return;
     setState(() => _busy++);
-    Quad? found;
+    ({PageEdit edit, bool found})? result;
     try {
-      found = await widget.library.findCrop(page);
+      result = await widget.library.findCrop(page);
     } catch (e) {
       debugPrint('Detection failed: $e');
     }
     if (!mounted) return;
     setState(() => _busy--);
-    final before = page.edit.quad;
-    if (found == null) {
-      return showMessage(context, 'Không tìm thấy góc trang, hãy dùng nút Cắt');
+    final before = page.edit;
+    final cut = result != null && result.edit.quad != before.quad;
+    final turned = result != null && (result.edit.skew - before.skew).abs() >= .1;
+    if (result == null || !cut && !turned) {
+      return showMessage(
+        context,
+        result != null && result.found
+            ? 'Trang đã được cắt sát và thẳng rồi'
+            : 'Không tìm thấy góc trang, hãy dùng nút Cắt',
+      );
     }
-    if (found.distanceTo(before) <= sameCrop) {
-      return showMessage(context, 'Trang đã được cắt sát rồi');
-    }
-    final quad = found;
-    await _edit((e) => e.copyWith(quad: quad), pages: [page]);
+    final after = result.edit;
+    await _edit(
+      (e) => e.copyWith(quad: after.quad, skew: after.skew),
+      pages: [page],
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: const Text('Đã tự động cắt'),
+          content: Text(cut ? 'Đã tự động cắt và căn thẳng' : 'Đã căn thẳng chữ'),
           persist: false,
           action: SnackBarAction(
             label: 'Hoàn tác',
             onPressed: () {
-              if (mounted) _edit((e) => e.copyWith(quad: before), pages: [page]);
+              if (mounted) {
+                _edit(
+                  (e) => e.copyWith(quad: before.quad, skew: before.skew),
+                  pages: [page],
+                );
+              }
             },
           ),
         ),

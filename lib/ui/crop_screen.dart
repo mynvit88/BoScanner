@@ -21,7 +21,7 @@ class CropScreen extends StatefulWidget {
 class _CropScreenState extends State<CropScreen> {
   static const _margin = 28.0;
 
-  late Quad _quad = widget.initial.area > .98 ? Quad.inset : widget.initial;
+  late Quad _quad = widget.initial;
   late final ImageProvider _provider = ResizeImage(
     FileImage(File(widget.imagePath)),
     width: 1600,

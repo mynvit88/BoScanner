@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../imaging/detector.dart' show sameCrop;
 import '../imaging/processor.dart';
 import '../imaging/quad.dart';
 import '../models/models.dart';
@@ -224,7 +225,8 @@ class Library extends ChangeNotifier {
   Future<void> discardPhoto(PreparedPhoto photo) => _deleteUnused([photo.original]);
 
   Future<ScanPage?> addPage(String docId, PreparedPhoto photo) => _queued(() async {
-    final page = await _render(_newId(), photo.original, photo.edit);
+    final edit = await _straightened(photo.original, photo.edit);
+    final page = await _render(_newId(), photo.original, edit);
     final d = document(docId);
     if (d == null) {
       await _deleteUnused(_filesOf(page));
@@ -237,16 +239,20 @@ class Library extends ChangeNotifier {
   });
 
   /// Edits run one after another and each sees the result of the previous one,
-  /// so quick repeated taps on "rotate" all count.
+  /// so quick repeated taps on "rotate" all count. After a new crop, [straighten]
+  /// aligns the text in it.
   Future<void> editPage(
     String docId,
     String pageId,
-    PageEdit Function(PageEdit) change,
-  ) => _queued(() async {
+    PageEdit Function(PageEdit) change, {
+    bool straighten = false,
+  }) => _queued(() async {
     ScanPage? find() => document(docId)?.pages.where((x) => x.id == pageId).firstOrNull;
     final old = find();
     if (old == null) return;
-    final page = await _render(old.id, old.original, change(old.edit));
+    var edit = change(old.edit);
+    if (straighten) edit = await _straightened(old.original, edit);
+    final page = await _render(old.id, old.original, edit);
     final d = document(docId);
     final at = d?.pages.indexWhere((x) => x.id == pageId) ?? -1;
     if (d == null || at < 0) {
@@ -259,18 +265,32 @@ class Library extends ChangeNotifier {
     await _deleteUnused([old.image, old.thumb]);
   });
 
-  /// A closer crop for [page], or null when no sheet can be made out.
-  Future<Quad?> findCrop(ScanPage page) {
+  Future<PageEdit> _straightened(String original, PageEdit edit) async {
+    // Cards have too little text; their edges say more.
+    if (edit.kind == PageKind.idCard) return edit;
+    return edit.copyWith(skew: await skewInFile(pathOf(original), edit.quad));
+  }
+
+  /// The crop and slant that suit [page] best. Keeps the present crop when no
+  /// sheet can be made out.
+  Future<({PageEdit edit, bool found})> findCrop(ScanPage page) async {
     // Both pages of a book are cut from one photo, in which the search would
     // find the whole spread again.
     final sharing = _documents
         .expand((d) => d.pages)
         .where((x) => x.original == page.original);
-    return recropInFile(
+    final quad = await recropInFile(
       pathOf(page.original),
       page.edit.quad,
       wholePhoto: sharing.length < 2,
     );
+    // Cutting the same page again must not make it creep.
+    final keep = quad == null || quad.distanceTo(page.edit.quad) <= sameCrop;
+    final edit = await _straightened(
+      page.original,
+      keep ? page.edit : page.edit.copyWith(quad: quad),
+    );
+    return (edit: edit, found: quad != null);
   }
 
   Future<void> movePage(String docId, int from, int to) async {
