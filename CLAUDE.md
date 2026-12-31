@@ -51,6 +51,8 @@ CMake and Ninja are required (`brew install cmake ninja`): `dartcv4` compiles Op
 
 **Sharing**: `shareDocuments` (`lib/ui/export_sheet.dart`) asks for a name when the document still has an automatic one (`lib/ui/name_sheet.dart`), exports with the default settings and opens the system sheet. On Android `MainActivity` adds Zalo as the first target of every chooser; iOS does not allow this.
 
+**In-app update (Android only)**: `Updater` (`lib/update/updater.dart`) reads version.json from the link in `updateManifestUrl` (empty = off) and installs the APK through the `boscanner/app_update` channel in `MainActivity`. `UpdateGate` shows the dialog on the home screen only. This is the app's only network access. Release steps: `docs/app-update.md`; bump the build number in `pubspec.yaml` for every release.
+
 ## Conventions and pitfalls
 
 - UI text is Vietnamese and written inline (no localisation layer); code and comments are English. Widget and integration tests find elements by this text, so changing a label can break them.

@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../update/updater.dart';
 import 'common.dart';
+import 'update_dialog.dart';
 
 const developerPhone = '0981079879';
 const developerEmail = 'mynvit88@gmail.com';
@@ -37,13 +39,15 @@ Future<bool> _open(Uri uri) async {
 
 /// App version, contact details and the way to send feedback.
 class AboutScreen extends StatefulWidget {
-  const AboutScreen({super.key});
+  const AboutScreen({super.key, this.updater});
+  final Updater? updater;
   @override
   State<AboutScreen> createState() => _AboutScreenState();
 }
 
 class _AboutScreenState extends State<AboutScreen> {
   String _version = '';
+  bool _checking = false;
 
   @override
   void initState() {
@@ -51,6 +55,21 @@ class _AboutScreenState extends State<AboutScreen> {
     PackageInfo.fromPlatform().then((i) {
       if (mounted) setState(() => _version = i.version);
     }, onError: (Object e) => debugPrint('No version: $e'));
+  }
+
+  Future<void> _checkUpdate(Updater updater) async {
+    setState(() => _checking = true);
+    final result = await updater.checkNow();
+    if (!mounted) return;
+    setState(() => _checking = false);
+    switch (result) {
+      case CheckResult.newVersion:
+        await showUpdateDialog(context, updater);
+      case CheckResult.upToDate:
+        showMessage(context, 'Bạn đang dùng phiên bản mới nhất');
+      case CheckResult.failed:
+        showMessage(context, 'Không kiểm tra được, hãy thử lại khi có mạng');
+    }
   }
 
   Future<void> _contact(Uri uri, String value) async {
@@ -84,8 +103,22 @@ class _AboutScreenState extends State<AboutScreen> {
             textAlign: TextAlign.center,
             style: theme.textTheme.headlineSmall,
           ),
-          if (_version.isNotEmpty)
-            Text('Phiên bản $_version', textAlign: TextAlign.center, style: muted),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (_version.isNotEmpty) Text('Phiên bản $_version', style: muted),
+              if (widget.updater case final u? when u.enabled)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    textStyle: theme.textTheme.labelMedium,
+                  ),
+                  onPressed: _checking ? null : () => _checkUpdate(u),
+                  child: Text(_checking ? 'Đang kiểm tra…' : 'Kiểm tra cập nhật'),
+                ),
+            ],
+          ),
           const SizedBox(height: 24),
           FilledButton.icon(
             onPressed: () => showDialog<void>(

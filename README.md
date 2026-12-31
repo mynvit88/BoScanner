@@ -16,6 +16,10 @@ App Flutter quét tài liệu cho Android và iOS. Toàn bộ xử lý ảnh ch�
 - **Xuất**: PDF (A4, Letter, vừa khít) hoặc JPG; lưu hoặc chia sẻ.
 - **Quản lý**: thư mục lồng nhau, tìm kiếm, sắp xếp, chuyển thư mục.
 
+## Cập nhật app
+
+Bản Android tự báo khi có phiên bản mới, tải và cài ngay trong app. Cách phát hành: [docs/app-update.md](docs/app-update.md).
+
 ## Chạy
 
 ```sh

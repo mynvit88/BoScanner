@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/library.dart';
 import '../models/models.dart';
+import '../update/updater.dart';
 import 'about_screen.dart';
 import 'common.dart';
 import 'document_screen.dart';
@@ -11,8 +12,9 @@ import 'export_sheet.dart';
 import 'scan_flow.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.library});
+  const HomeScreen({super.key, required this.library, this.updater});
   final Library library;
+  final Updater? updater;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -206,9 +208,11 @@ class _HomeScreenState extends State<HomeScreen> {
             IconButton(
               tooltip: 'Giới thiệu và phản hồi',
               icon: const Icon(Icons.info_outline),
-              onPressed: () => Navigator.of(
-                context,
-              ).push(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AboutScreen(updater: widget.updater),
+                ),
+              ),
             ),
           ],
   );
