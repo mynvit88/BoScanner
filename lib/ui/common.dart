@@ -12,6 +12,13 @@ String defaultDocumentName([DateTime? now]) {
   return 'Scan ${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}.${two(d.minute)}';
 }
 
+/// Whether a document still has the name from [defaultDocumentName].
+bool isDefaultName(String name) =>
+    RegExp(r'^Scan \d{4}-\d\d-\d\d \d\d\.\d\d$').hasMatch(name);
+
+/// A date that may be part of a file name.
+String formatDay(DateTime d) => '${two(d.day)}-${two(d.month)}-${d.year}';
+
 void showMessage(BuildContext context, String text) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(text)));

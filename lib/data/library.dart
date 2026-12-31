@@ -21,9 +21,12 @@ enum SortOrder {
 
 /// A photo already stored in the library together with the crop to start from.
 class PreparedPhoto {
-  const PreparedPhoto(this.original, this.edit);
+  const PreparedPhoto(this.original, this.edit, {this.detected = true});
   final String original;
   final PageEdit edit;
+
+  /// False when no page was found and the crop is simply the whole photo.
+  final bool detected;
 }
 
 /// All folders and documents. Kept as image files plus one JSON index.
@@ -34,6 +37,7 @@ class Library extends ChangeNotifier {
   final List<Folder> _folders = [];
   final List<ScanDocument> _documents = [];
   SortOrder _sort = SortOrder.modified;
+  bool _autoCapture = false;
 
   static Future<Library> open(Directory root) async {
     await root.create(recursive: true);
@@ -50,6 +54,9 @@ class Library extends ChangeNotifier {
   // --- queries -------------------------------------------------------------
 
   SortOrder get sort => _sort;
+
+  /// Whether the camera shoots by itself; remembered between scans.
+  bool get autoCapture => _autoCapture;
   bool get isEmpty => _folders.isEmpty && _documents.isEmpty;
 
   Folder? folder(String? id) => _folders.where((f) => f.id == id).firstOrNull;
@@ -93,6 +100,11 @@ class Library extends ChangeNotifier {
 
   Future<void> setSort(SortOrder value) {
     _sort = value;
+    return _changed();
+  }
+
+  Future<void> setAutoCapture(bool value) {
+    _autoCapture = value;
     return _changed();
   }
 
@@ -188,7 +200,11 @@ class Library extends ChangeNotifier {
     final name = '${_newId()}_o.jpg';
     await importPhoto(source, pathOf(name));
     final quad = await detectInFile(pathOf(name));
-    return PreparedPhoto(name, PageEdit(quad: quad ?? Quad.full, kind: kind));
+    return PreparedPhoto(
+      name,
+      PageEdit(quad: quad ?? Quad.full, kind: kind),
+      detected: quad != null,
+    );
   }
 
   /// Turns one photo of an open book into a left and a right page.
@@ -196,8 +212,12 @@ class Library extends ChangeNotifier {
     final photo = await preparePhoto(source);
     final (a, b) = await splitBook(pathOf(photo.original), photo.edit.quad);
     return [
-      PreparedPhoto(photo.original, photo.edit.copyWith(quad: a)),
-      PreparedPhoto(photo.original, photo.edit.copyWith(quad: b)),
+      for (final q in [a, b])
+        PreparedPhoto(
+          photo.original,
+          photo.edit.copyWith(quad: q),
+          detected: photo.detected,
+        ),
     ];
   }
 
@@ -238,6 +258,20 @@ class Library extends ChangeNotifier {
     await _changed();
     await _deleteUnused([old.image, old.thumb]);
   });
+
+  /// A closer crop for [page], or null when no sheet can be made out.
+  Future<Quad?> findCrop(ScanPage page) {
+    // Both pages of a book are cut from one photo, in which the search would
+    // find the whole spread again.
+    final sharing = _documents
+        .expand((d) => d.pages)
+        .where((x) => x.original == page.original);
+    return recropInFile(
+      pathOf(page.original),
+      page.edit.quad,
+      wholePhoto: sharing.length < 2,
+    );
+  }
 
   Future<void> movePage(String docId, int from, int to) async {
     final d = document(docId);
@@ -309,6 +343,7 @@ class Library extends ChangeNotifier {
     final json = jsonEncode({
       'version': 1,
       'sort': _sort.name,
+      'autoCapture': _autoCapture,
       'folders': [for (final f in _folders) f.toJson()],
       'documents': [for (final d in _documents) d.toJson()],
     });
@@ -339,6 +374,7 @@ class Library extends ChangeNotifier {
             ScanDocument.fromJson(d as Map<String, dynamic>),
         ];
         _sort = SortOrder.values.byName(j['sort'] as String);
+        _autoCapture = j['autoCapture'] as bool? ?? false;
         _folders.addAll(folders);
         _documents.addAll(documents);
         if (file.path == _index.path) await _sweep();

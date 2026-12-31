@@ -11,6 +11,7 @@ import '../data/library.dart';
 import '../export/exporter.dart';
 import '../models/models.dart';
 import 'common.dart';
+import 'name_sheet.dart';
 
 Future<void> showExportSheet(BuildContext context, Library library, ScanDocument doc) =>
     showModalBottomSheet<void>(
@@ -18,6 +19,86 @@ Future<void> showExportSheet(BuildContext context, Library library, ScanDocument
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => _ExportSheet(library: library, doc: doc),
+    );
+
+/// Shares [docs] right away, one file each, with the default export settings.
+/// Automatic names can be replaced first. [context] should belong to the button,
+/// where iPad anchors the popover. Returns false when nothing was sent.
+Future<bool> shareDocuments(
+  BuildContext context,
+  Library library,
+  List<ScanDocument> docs,
+) async {
+  final origin = _rectOf(context);
+  final full = docs.where((d) => d.pages.isNotEmpty).toList();
+  if (full.isEmpty) {
+    showMessage(context, 'Tài liệu chưa có trang nào để gửi');
+    return false;
+  }
+  try {
+    if (!await nameBeforeSharing(context, library, full) || !context.mounted) {
+      return false;
+    }
+    final files = await withProgress(
+      context,
+      'Đang chuẩn bị file…',
+      (report) => _export(library, full, report: report),
+    );
+    final result = await _shareFiles(files, defaultFormat, origin);
+    return result.status != ShareResultStatus.dismissed;
+  } catch (e) {
+    debugPrint('Sharing failed: $e');
+    if (context.mounted) showMessage(context, 'Chia sẻ không thành công.');
+    return false;
+  }
+}
+
+Future<List<File>> _export(
+  Library library,
+  List<ScanDocument> docs, {
+  ExportFormat format = defaultFormat,
+  PaperSize paper = defaultPaper,
+  ExportQuality quality = defaultQuality,
+  void Function(String)? report,
+}) async {
+  final dir = Directory(p.join((await getTemporaryDirectory()).path, 'export'));
+  // Leftovers of earlier exports are no longer needed.
+  if (await dir.exists()) await dir.delete(recursive: true);
+  await dir.create(recursive: true);
+  final out = Exporter(library.pathOf);
+  final files = <File>[];
+  final names = <String>{};
+  for (final (i, doc) in docs.indexed) {
+    if (docs.length > 1) report?.call('Đang chuẩn bị file ${i + 1}/${docs.length}…');
+    final name = uniqueName(safeFileName(doc.name), names);
+    names.add(name);
+    if (format == ExportFormat.pdf) {
+      files.add(await out.pdf(doc, dir, paper: paper, quality: quality, fileName: name));
+    } else {
+      files.addAll(await out.jpgs(doc, dir, quality: quality, fileName: name));
+    }
+  }
+  return files;
+}
+
+/// iPad anchors the share popover to this rectangle.
+Rect? _rectOf(BuildContext context) {
+  final box = context.findRenderObject() as RenderBox?;
+  return box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+}
+
+Future<ShareResult> _shareFiles(List<File> files, ExportFormat format, Rect? origin) =>
+    SharePlus.instance.share(
+      ShareParams(
+        files: [
+          for (final f in files)
+            XFile(
+              f.path,
+              mimeType: format == ExportFormat.pdf ? 'application/pdf' : 'image/jpeg',
+            ),
+        ],
+        sharePositionOrigin: origin,
+      ),
     );
 
 class _ExportSheet extends StatefulWidget {
@@ -29,20 +110,17 @@ class _ExportSheet extends StatefulWidget {
 }
 
 class _ExportSheetState extends State<_ExportSheet> {
-  var _format = ExportFormat.pdf;
-  var _paper = PaperSize.a4;
-  var _quality = ExportQuality.high;
+  var _format = defaultFormat;
+  var _paper = defaultPaper;
+  var _quality = defaultQuality;
 
-  Future<List<File>> _build() async {
-    final dir = Directory(p.join((await getTemporaryDirectory()).path, 'export'));
-    // Leftovers of earlier exports are no longer needed.
-    if (await dir.exists()) await dir.delete(recursive: true);
-    await dir.create(recursive: true);
-    final out = Exporter(widget.library.pathOf);
-    return _format == ExportFormat.pdf
-        ? [await out.pdf(widget.doc, dir, paper: _paper, quality: _quality)]
-        : await out.jpgs(widget.doc, dir, quality: _quality);
-  }
+  Future<List<File>> _build() => _export(
+    widget.library,
+    [widget.doc],
+    format: _format,
+    paper: _paper,
+    quality: _quality,
+  );
 
   Future<void> _run(Future<String?> Function(List<File>) deliver) async {
     try {
@@ -74,23 +152,12 @@ class _ExportSheetState extends State<_ExportSheet> {
     ),
   );
 
-  Future<void> _share() {
-    // iPad anchors the share popover to this rectangle.
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+  Future<void> _share() async {
+    final origin = _rectOf(context);
+    if (!await nameBeforeSharing(context, widget.library, [widget.doc])) return;
+    if (!mounted) return;
     return _run((files) async {
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [
-            for (final f in files)
-              XFile(
-                f.path,
-                mimeType: _format == ExportFormat.pdf ? 'application/pdf' : 'image/jpeg',
-              ),
-          ],
-          sharePositionOrigin: origin,
-        ),
-      );
+      await _shareFiles(files, _format, origin);
       return null;
     });
   }

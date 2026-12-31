@@ -75,7 +75,7 @@ void main() {
     await pause();
 
     await t.tap(find.text('Cắt'));
-    await until(() => find.text('Tự động').evaluate().isNotEmpty);
+    await until(() => find.text('Toàn ảnh').evaluate().isNotEmpty);
     await pause();
     await t.tap(find.text('Toàn ảnh'));
     await pause();

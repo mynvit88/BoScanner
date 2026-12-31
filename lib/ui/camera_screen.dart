@@ -5,22 +5,36 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../imaging/auto_capture.dart';
 import '../imaging/processor.dart';
 import '../imaging/quad.dart';
 import 'common.dart';
 import 'quad_painter.dart';
+import 'review_screen.dart';
 import 'scan_flow.dart';
 
 class CaptureResult {
-  const CaptureResult(this.mode, this.paths);
+  const CaptureResult(this.mode, this.paths, {this.reviewed = false});
   final ScanMode mode;
   final List<String> paths;
+
+  /// True when the last shot was automatic and accepted by the user.
+  final bool reviewed;
 }
 
 /// Camera with a live page outline. Pops with a [CaptureResult].
 class CameraScreen extends StatefulWidget {
-  const CameraScreen({super.key, this.initialMode = ScanMode.single});
+  const CameraScreen({
+    super.key,
+    this.initialMode = ScanMode.single,
+    this.autoCapture = false,
+    this.onAutoCapture,
+  });
   final ScanMode initialMode;
+  final bool autoCapture;
+
+  /// Called when the user switches automatic capture on or off.
+  final ValueChanged<bool>? onAutoCapture;
   @override
   State<CameraScreen> createState() => _CameraScreenState();
 }
@@ -35,6 +49,19 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _analysing = false, _shooting = false, _torch = false, _handedOver = false;
   bool _opening = false;
   DateTime _nextFrame = DateTime(0);
+
+  late bool _auto = widget.autoCapture;
+  final _capture = AutoCapture();
+  final _clock = Stopwatch()..start();
+  CaptureAdvice _advice = CaptureAdvice.searching;
+  bool _streamFailed = false;
+  ModalRoute<Object?>? _route;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
 
   @override
   void initState() {
@@ -62,6 +89,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         _camera = null;
         _live = null;
         _torch = false;
+        _capture.reset();
       });
       c?.dispose();
     } else if (state == AppLifecycleState.resumed && _camera == null) {
@@ -117,8 +145,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   Future<void> _startStream(CameraController c) async {
     try {
       await c.startImageStream((f) => _onFrame(c, f));
+      if (mounted && _streamFailed) setState(() => _streamFailed = false);
     } catch (e) {
       debugPrint('No live detection: $e');
+      if (mounted && _camera == c) setState(() => _streamFailed = true);
     }
   }
 
@@ -129,7 +159,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     _nextFrame = now.add(const Duration(milliseconds: 160));
     try {
       final plane = f.planes.first;
-      var q = await detectInFrame(
+      final reading = await readFrame(
         plane.bytes,
         width: f.width,
         height: f.height,
@@ -137,13 +167,24 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         bytesPerPixel: Platform.isIOS ? 4 : (plane.bytesPerPixel ?? 1),
       );
       // Android delivers frames in sensor orientation.
-      if (q != null && f.width > f.height) {
-        q = q.rotated(c.description.sensorOrientation ~/ 90);
-      }
-      if (!mounted || _camera != c) return;
+      final turns = f.width > f.height ? c.description.sensorOrientation ~/ 90 : 0;
+      final q = reading.quad?.rotated(turns);
+      if (!mounted || _camera != c || _shooting) return;
       // Ride out a few misses so the outline does not flicker.
       _misses = q == null ? _misses + 1 : 0;
       if (q != null || _misses > 3) setState(() => _live = q);
+      if (!_auto) return;
+      // Nothing may be shot behind a dialog or while the screen is closing.
+      if (_route?.isCurrent == false) return _capture.reset();
+      final (w, h) = (f.width.toDouble(), f.height.toDouble());
+      final advice = _capture.add(
+        FrameReading(quad: q, sharpness: reading.sharpness, light: reading.light),
+        now: _clock.elapsed,
+        frame: turns.isOdd ? Size(h, w) : Size(w, h),
+        minArea: _mode == ScanMode.idCard ? .1 : .2,
+      );
+      setState(() => _advice = advice);
+      if (advice == CaptureAdvice.shoot) unawaited(_shoot(auto: true));
     } catch (e) {
       debugPrint('Frame skipped: $e');
     } finally {
@@ -151,7 +192,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _shoot() async {
+  /// Automatic shots are shown for approval before they count.
+  Future<void> _shoot({bool auto = false}) async {
     final c = _camera;
     if (c == null || _shooting) return;
     setState(() => _shooting = true);
@@ -159,14 +201,35 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     try {
       if (c.value.isStreamingImages) await c.stopImageStream();
       final shot = await c.takePicture();
-      if (!mounted) return;
-      _shots.add(shot.path);
-      if (_mode == ScanMode.single || (_mode == ScanMode.idCard && _shots.length == 2)) {
-        return _finish();
+      // Closed, or asked to close, while the picture was being taken.
+      final closed = !mounted || _route?.isActive == false;
+      if (!mounted || closed || (auto && _route?.isCurrent == false)) {
+        File(shot.path).delete().ignore();
+        _capture.reset();
+        if (!closed && _camera == c) await _startStream(c);
+        return;
       }
-      await _startStream(c);
+      if (auto) {
+        final keep = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(builder: (_) => ReviewScreen(imagePath: shot.path)),
+        );
+        if (keep != true || !mounted) {
+          File(shot.path).delete().ignore();
+          _capture.reset();
+          // The camera is replaced when the app was in the background.
+          if (mounted && _camera == c) await _startStream(c);
+          return;
+        }
+      }
+      _shots.add(shot.path);
+      _capture.waitForNextPage();
+      if (_mode == ScanMode.single || (_mode == ScanMode.idCard && _shots.length == 2)) {
+        return _finish(reviewed: auto);
+      }
+      if (_camera == c) await _startStream(c);
     } on CameraException catch (e) {
       debugPrint('Capture failed: $e');
+      _capture.reset();
       if (mounted) showMessage(context, 'Chụp không thành công, hãy thử lại');
       if (_camera == c) await _startStream(c);
     } finally {
@@ -174,9 +237,9 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     }
   }
 
-  void _finish() {
+  void _finish({bool reviewed = false}) {
     _handedOver = true;
-    Navigator.pop(context, CaptureResult(_mode, List.of(_shots)));
+    Navigator.pop(context, CaptureResult(_mode, List.of(_shots), reviewed: reviewed));
   }
 
   void _deleteShots() {
@@ -206,6 +269,26 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     } on CameraException {
       if (mounted) showMessage(context, 'Thiết bị không có đèn flash');
     }
+  }
+
+  void _setAuto(bool value) {
+    setState(() {
+      _auto = value;
+      _advice = CaptureAdvice.searching;
+      // Shots already taken may still be in view.
+      _shots.isEmpty ? _capture.reset() : _capture.waitForNextPage();
+    });
+    widget.onAutoCapture?.call(value);
+  }
+
+  String get _autoHint {
+    if (!_auto) return 'Máy tự chụp khi trang rõ nét và thẳng góc';
+    if (_streamFailed) return 'Máy này không hỗ trợ, hãy bấm nút chụp';
+    if (_shooting) return CaptureAdvice.shoot.label;
+    if (_advice == CaptureAdvice.nextPage && _mode == ScanMode.idCard) {
+      return 'Lật thẻ sang mặt sau';
+    }
+    return _advice.label;
   }
 
   String get _hint => switch (_mode) {
@@ -252,6 +335,14 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
           body: Column(
             children: [
               Expanded(child: Center(child: _preview(c))),
+              SwitchListTile(
+                dense: true,
+                secondary: const Icon(Icons.motion_photos_auto_outlined),
+                title: const Text('Tự động chụp'),
+                subtitle: Text(_autoHint, maxLines: 1, overflow: TextOverflow.ellipsis),
+                value: _auto,
+                onChanged: _shooting ? null : _setAuto,
+              ),
               _modes(),
               _controls(c),
             ],
@@ -306,7 +397,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               // Shots already taken belong to the current mode.
               onSelected: _shots.isNotEmpty || _shooting
                   ? null
-                  : (_) => setState(() => _mode = m),
+                  : (_) => setState(() {
+                      _mode = m;
+                      _capture.reset();
+                    }),
             ),
           ),
       ],
@@ -327,20 +421,32 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
             label: 'Chụp',
             child: GestureDetector(
               onTap: c == null || _shooting ? null : _shoot,
-              child: Container(
-                width: 74,
-                height: 74,
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 3),
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: c == null || _shooting ? Colors.white38 : Colors.white,
+              child: Stack(
+                children: [
+                  Container(
+                    width: 74,
+                    height: 74,
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 3),
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: c == null || _shooting ? Colors.white38 : Colors.white,
+                      ),
+                    ),
                   ),
-                ),
+                  if (_auto && !_shooting && _capture.progress > 0)
+                    Positioned.fill(
+                      child: CircularProgressIndicator(
+                        value: _capture.progress,
+                        strokeWidth: 5,
+                        color: const Color(0xFF5FE3C8),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
@@ -380,7 +486,11 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               icon: const Icon(Icons.undo),
               onPressed: _shooting
                   ? null
-                  : () => setState(() => File(_shots.removeLast()).delete().ignore()),
+                  : () => setState(() {
+                      File(_shots.removeLast()).delete().ignore();
+                      // The same page may now be taken again.
+                      _capture.reset();
+                    }),
             ),
           ],
         );

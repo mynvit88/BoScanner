@@ -39,12 +39,16 @@ CMake and Ninja are required (`brew install cmake ninja`): `dartcv4` compiles Op
 
 - `Quad` holds corners normalised to 0..1, clockwise from the top left. Call `scale` before pixel-based methods such as `flatSize` and `paperSize`.
 - Morphology calls need `borderType: cv.BORDER_REPLICATE`; the binding's default treats the outside as black and draws a false frame.
-- `detectPage` serves both stored photos and live camera frames. Live frames are one plane: luminance on Android (in sensor orientation, so the quad is rotated afterwards) and BGRA on iOS.
+- `detectPage` serves live camera frames; stored photos use `findPage`, which fits the sides to the paper at a higher resolution and rejects printed frames such as tables. `recropPage` (button "Tự động cắt") also searches inside the current crop, and only there for book halves. Live frames are one plane: luminance on Android (in sensor orientation, so the quad is rotated afterwards) and BGRA on iOS.
 - Only `imgproc` and `imgcodecs` are compiled in. Using another OpenCV module means adding it to `hooks.user_defines.dartcv4.include_modules` in `pubspec.yaml`.
 
-**Scan flow (`lib/ui/scan_flow.dart`)** ties the screens together: camera or gallery → `preparePhoto`/`prepareBook` (import and detect) → `CropScreen` for a single shot only → `addPage` → `DocumentScreen`. One failed photo is counted and skipped rather than aborting the batch.
+**Scan flow (`lib/ui/scan_flow.dart`)** ties the screens together: camera or gallery → `preparePhoto`/`prepareBook` (import and detect) → `CropScreen` only for a manual single shot, or a single photo in which no page was found → `addPage` → `DocumentScreen`. One failed photo is counted and skipped rather than aborting the batch.
+
+**Automatic capture** is decided by `AutoCapture` (`lib/imaging/auto_capture.dart`), plain Dart fed with one `FrameReading` per analysed camera frame. `CameraScreen` keeps `_shooting` true while `ReviewScreen` is open, so no frame can trigger another shot. After an accepted shot it waits for the page to leave the view. The on/off choice is stored in the library index.
 
 **Export (`lib/export/exporter.dart`)** works on sheets, not pages: `sheetsOf` pairs neighbouring `PageKind.idCard` pages onto one real-size A4 sheet, whatever paper size is chosen.
+
+**Sharing**: `shareDocuments` (`lib/ui/export_sheet.dart`) asks for a name when the document still has an automatic one (`lib/ui/name_sheet.dart`), exports with the default settings and opens the system sheet. On Android `MainActivity` adds Zalo as the first target of every chooser; iOS does not allow this.
 
 ## Conventions and pitfalls
 

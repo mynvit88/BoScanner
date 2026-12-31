@@ -31,8 +31,11 @@ Future<void> scanWithCamera(
   final result = await Navigator.of(context).push<CaptureResult>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) =>
-          CameraScreen(initialMode: docId == null ? ScanMode.single : ScanMode.multi),
+      builder: (_) => CameraScreen(
+        initialMode: docId == null ? ScanMode.single : ScanMode.multi,
+        autoCapture: library.autoCapture,
+        onAutoCapture: library.setAutoCapture,
+      ),
     ),
   );
   if (result == null || !context.mounted) return;
@@ -44,6 +47,8 @@ Future<void> scanWithCamera(
     folder: folder,
     docId: docId,
     temporary: true,
+    // The outline was already on show when an automatic shot was accepted.
+    confirmCrop: !result.reviewed,
   );
 }
 
@@ -68,6 +73,7 @@ Future<void> importFromGallery(
     mode: picked.length == 1 ? ScanMode.single : ScanMode.multi,
     folder: folder,
     docId: docId,
+    announceCrop: true,
   );
 }
 
@@ -79,6 +85,8 @@ Future<void> _store(
   String? folder,
   String? docId,
   bool temporary = false,
+  bool confirmCrop = false,
+  bool announceCrop = false,
 }) async {
   var photos = <PreparedPhoto>[];
   var failed = 0;
@@ -106,8 +114,11 @@ Future<void> _store(
   });
   if (!context.mounted) return;
 
-  // A single shot goes through cropping first, like a manual scan.
-  if (mode == ScanMode.single && photos.length == 1) {
+  // Detected pages are cut out without asking. The corners are only set by hand
+  // after a manual shot, or when no page was found in a single photo.
+  if (mode == ScanMode.single &&
+      photos.length == 1 &&
+      (confirmCrop || !photos.single.detected)) {
     final photo = photos.single;
     final quad = await Navigator.of(context).push<Quad>(
       MaterialPageRoute(
@@ -129,6 +140,8 @@ Future<void> _store(
     return;
   }
 
+  final cut = photos.where((x) => x.detected).length;
+  final uncut = photos.where((x) => !x.detected).map((x) => x.original).toSet().length;
   final id =
       docId ?? (await library.createDocument(defaultDocumentName(), folder: folder)).id;
   if (!context.mounted) return;
@@ -150,7 +163,12 @@ Future<void> _store(
     return;
   }
   if (!context.mounted) return;
-  if (failed > 0) showMessage(context, '$failed ảnh không xử lý được');
+  final notes = [
+    if (announceCrop && cut > 0) 'Đã tự động cắt $cut ảnh',
+    if (failed > 0) '$failed ảnh không xử lý được',
+    if (uncut > 0) '$uncut ảnh không tìm thấy viền trang nên được giữ nguyên',
+  ];
+  if (notes.isNotEmpty) showMessage(context, notes.join('. '));
   if (docId == null) {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(

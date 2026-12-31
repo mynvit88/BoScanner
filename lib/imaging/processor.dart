@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:dartcv4/dartcv.dart' as cv;
 
 import '../models/models.dart';
+import 'auto_capture.dart';
 import 'detector.dart';
 import 'quad.dart';
 
@@ -53,11 +54,15 @@ Future<void> importPhoto(String source, String target) async {
   });
 }
 
-Future<Quad?> detectInFile(String path) => Isolate.run(() => detectPage(_read(path)));
+Future<Quad?> detectInFile(String path) => Isolate.run(() => findPage(_read(path)));
 
-/// Detects a page in one plane of a live camera frame. [bytesPerPixel] is 1 for
-/// luminance (Android) and 4 for BGRA (iOS).
-Future<Quad?> detectInFrame(
+/// A tighter crop than [current] for the photo at [path], see [recropPage].
+Future<Quad?> recropInFile(String path, Quad current, {bool wholePhoto = true}) =>
+    Isolate.run(() => recropPage(_read(path), current, _flatten, wholePhoto: wholePhoto));
+
+/// Detects a page in one plane of a live camera frame and measures focus and
+/// light. [bytesPerPixel] is 1 for luminance (Android) and 4 for BGRA (iOS).
+Future<FrameReading> readFrame(
   Uint8List bytes, {
   required int width,
   required int height,
@@ -75,11 +80,48 @@ Future<Quad?> detectInFrame(
       gray[o++] = bytes[i];
     }
   }
+  // Focus only shows at full resolution, so it is measured on small patches
+  // spread over the middle of the frame.
+  final side = math.min(_patchSide, math.min(width, height) ~/ 4);
+  final patches = Uint8List(side * side * 9);
+  for (var n = 0, o = 0; n < 9; n++) {
+    final left = width * (n % 3 + 1) ~/ 4 - side ~/ 2;
+    final top = height * (n ~/ 3 + 1) ~/ 4 - side ~/ 2;
+    for (var y = 0; y < side; y++) {
+      var i = (top + y) * rowStride + left * bytesPerPixel + g;
+      for (var x = 0; x < side; x++, i += bytesPerPixel) {
+        patches[o++] = bytes[i];
+      }
+    }
+  }
   return Isolate.run(() {
     final m = cv.Mat.zeros(h, w, cv.MatType.CV_8UC1);
     m.data.setAll(0, gray);
-    return detectPage(m);
+    return FrameReading(
+      quad: detectPage(m),
+      sharpness: _sharpness(patches, side),
+      light: gray.fold(0, (a, b) => a + b) / gray.length,
+    );
   });
+}
+
+const _patchSide = 96;
+
+/// Mean squared Laplacian of the most detailed patch; the others may be blank.
+double _sharpness(Uint8List px, int side) {
+  var best = 0.0;
+  for (var at = 0; at < px.length; at += side * side) {
+    var sum = 0;
+    for (var y = 1; y < side - 1; y++) {
+      for (var x = 1; x < side - 1; x++) {
+        final i = at + y * side + x;
+        final d = 4 * px[i] - px[i - 1] - px[i + 1] - px[i - side] - px[i + side];
+        sum += d * d;
+      }
+    }
+    best = math.max(best, sum / ((side - 2) * (side - 2)));
+  }
+  return best;
 }
 
 /// Splits a photographed book spread into its left and right pages.

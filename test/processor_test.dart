@@ -67,6 +67,41 @@ void main() {
     expect(detectPage(close), isNull);
   });
 
+  test('finds a page that runs out of the photo on one side', () {
+    const poses = [
+      Quad(Offset(.12, .1), Offset(.88, .12), Offset(.95, 1.1), Offset(.05, 1.1)),
+      Quad(Offset(-.1, .1), Offset(.88, .12), Offset(.9, .9), Offset(-.1, .88)),
+    ];
+    for (final desk in [bgr(40, 60, 90), bgr(190, 192, 195)]) {
+      final below = detectPage(photograph(drawPage(1000, 1414), poses[0], desk));
+      expectNear(
+        below,
+        const Quad(Offset(.12, .1), Offset(.88, .12), Offset(.943, 1), Offset(.057, 1)),
+        .025,
+      );
+      final left = detectPage(photograph(drawPage(1000, 1414), poses[1], desk));
+      expectNear(
+        left,
+        const Quad(Offset(0, .102), Offset(.88, .12), Offset(.9, .9), Offset(0, .882)),
+        .025,
+      );
+    }
+  });
+
+  test('a blurred frame reads as less sharp', () async {
+    final photo = photograph(drawPage(1000, 1414), samplePose, bgr(40, 60, 90));
+    final gray = cv.cvtColor(photo, cv.COLOR_BGR2GRAY);
+    Future<double> sharpness(cv.Mat m) async => (await readFrame(
+      Uint8List.fromList(m.data),
+      width: m.cols,
+      height: m.rows,
+      rowStride: m.cols,
+      bytesPerPixel: 1,
+    )).sharpness;
+    final clear = await sharpness(gray);
+    expect(await sharpness(cv.gaussianBlur(gray, (7, 7), 0)), lessThan(clear * .5));
+  });
+
   test('camera frames: padded luminance and BGRA', () async {
     final photo = cv.resize(
       photograph(drawPage(1000, 1414), samplePose, bgr(40, 60, 90)),
@@ -79,24 +114,24 @@ void main() {
       luma.setRange(y * stride, y * stride + 960, gray, y * 960);
     }
     expectNear(
-      await detectInFrame(
+      (await readFrame(
         luma,
         width: 960,
         height: 1280,
         rowStride: stride,
         bytesPerPixel: 1,
-      ),
+      )).quad,
       samplePose,
     );
     final bgra = Uint8List.fromList(cv.cvtColor(photo, cv.COLOR_BGR2BGRA).data);
     expectNear(
-      await detectInFrame(
+      (await readFrame(
         bgra,
         width: 960,
         height: 1280,
         rowStride: 3840,
         bytesPerPixel: 4,
-      ),
+      )).quad,
       samplePose,
     );
   });
@@ -147,7 +182,7 @@ void main() {
         source: src,
         image: out,
         thumb: '${dir.path}/t.jpg',
-        edit: const PageEdit(quad: Quad.full),
+        edit: const PageEdit(quad: Quad.full, filter: PageFilter.magic),
       ),
     );
     final m = cv.imread(out);

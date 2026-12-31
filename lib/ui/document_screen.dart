@@ -15,6 +15,11 @@ class DocumentScreen extends StatelessWidget {
   final Library library;
   final String docId;
 
+  // Two labelled buttons and two icons have to fit a narrow phone.
+  static const _compact = ButtonStyle(
+    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+  );
+
   Future<void> _rename(BuildContext context, ScanDocument doc) async {
     final name = await askName(
       context,
@@ -98,13 +103,33 @@ class DocumentScreen extends StatelessWidget {
                 icon: const Icon(Icons.add_photo_alternate_outlined),
                 onPressed: () => importFromGallery(context, library, docId: docId),
               ),
-              const Spacer(),
-              FilledButton.icon(
-                onPressed: doc.pages.isEmpty
-                    ? null
-                    : () => showExportSheet(context, library, doc),
-                icon: const Icon(Icons.ios_share),
-                label: const Text('Xuất PDF / JPG'),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      child: OutlinedButton(
+                        style: _compact,
+                        onPressed: doc.pages.isEmpty
+                            ? null
+                            : () => showExportSheet(context, library, doc),
+                        child: const Text('Xuất PDF / JPG', maxLines: 1, softWrap: false),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Builder(
+                      builder: (button) => FilledButton.icon(
+                        style: _compact,
+                        onPressed: doc.pages.isEmpty
+                            ? null
+                            : () => shareDocuments(button, library, [doc]),
+                        icon: const Icon(Icons.ios_share),
+                        label: const Text('Chia sẻ'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../data/library.dart';
+import '../imaging/detector.dart' show sameCrop;
 import '../imaging/processor.dart';
 import '../imaging/quad.dart';
 import '../models/models.dart';
@@ -97,6 +98,45 @@ class _PageScreenState extends State<PageScreen> {
     }
   }
 
+  /// Finds the sheet and its corners, then cuts and straightens the page.
+  Future<void> _autoCrop() async {
+    final page = _page;
+    if (page == null || _busy > 0) return;
+    setState(() => _busy++);
+    Quad? found;
+    try {
+      found = await widget.library.findCrop(page);
+    } catch (e) {
+      debugPrint('Detection failed: $e');
+    }
+    if (!mounted) return;
+    setState(() => _busy--);
+    final before = page.edit.quad;
+    if (found == null) {
+      return showMessage(context, 'Không tìm thấy góc trang, hãy dùng nút Cắt');
+    }
+    if (found.distanceTo(before) <= sameCrop) {
+      return showMessage(context, 'Trang đã được cắt sát rồi');
+    }
+    final quad = found;
+    await _edit((e) => e.copyWith(quad: quad), pages: [page]);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Đã tự động cắt'),
+          persist: false,
+          action: SnackBarAction(
+            label: 'Hoàn tác',
+            onPressed: () {
+              if (mounted) _edit((e) => e.copyWith(quad: before), pages: [page]);
+            },
+          ),
+        ),
+      );
+  }
+
   Future<void> _delete() async {
     final page = _page;
     if (page == null ||
@@ -178,6 +218,7 @@ class _PageScreenState extends State<PageScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
+                    _tool(Icons.auto_fix_high, 'Tự động cắt', _autoCrop),
                     _tool(Icons.crop, 'Cắt', _crop),
                     _tool(
                       Icons.rotate_left,
@@ -212,15 +253,22 @@ class _PageScreenState extends State<PageScreen> {
     },
   );
 
-  Widget _tool(IconData icon, String label, VoidCallback onTap) => TextButton(
-    onPressed: onTap,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon),
-        const SizedBox(height: 2),
-        Text(label, style: const TextStyle(fontSize: 12)),
-      ],
+  Widget _tool(IconData icon, String label, VoidCallback onTap) => Expanded(
+    child: TextButton(
+      style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+      onPressed: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon),
+          const SizedBox(height: 2),
+          // Up to five of these share the width of a phone.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, style: const TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
     ),
   );
 

@@ -30,6 +30,11 @@ enum ExportQuality {
   final int maxSide, jpeg;
 }
 
+/// What the export sheet starts with and what quick sharing uses.
+const defaultFormat = ExportFormat.pdf;
+const defaultPaper = PaperSize.a4;
+const defaultQuality = ExportQuality.high;
+
 /// Makes a document name safe to use as a file name on any system.
 String safeFileName(String name) {
   var s = name
@@ -39,6 +44,17 @@ String safeFileName(String name) {
   // File systems limit names to 255 bytes; Vietnamese letters take up to 3.
   if (s.runes.length > 80) s = String.fromCharCodes(s.runes.take(80)).trim();
   return s.isEmpty ? 'Scan' : s;
+}
+
+/// [name], or "name (2)" and so on when it is already [taken]. Upper and lower
+/// case count as equal, as on most file systems.
+String uniqueName(String name, Iterable<String> taken) {
+  final used = {for (final t in taken) t.toLowerCase()};
+  var out = name;
+  for (var i = 2; used.contains(out.toLowerCase()); i++) {
+    out = '$name ($i)';
+  }
+  return out;
 }
 
 /// Groups pages into sheets: neighbouring ID card sides go together in pairs.
@@ -74,15 +90,16 @@ class Exporter {
   Future<File> pdf(
     ScanDocument doc,
     Directory outDir, {
-    PaperSize paper = PaperSize.a4,
-    ExportQuality quality = ExportQuality.high,
+    PaperSize paper = defaultPaper,
+    ExportQuality quality = defaultQuality,
+    String? fileName,
   }) async {
     final images = <(Uint8List, bool)>[];
     for (final s in sheetsOf(doc.pages)) {
       images.add((await _sheet(s, quality), s.first.edit.kind == PageKind.idCard));
     }
     final title = doc.name;
-    final target = File(p.join(outDir.path, '${safeFileName(doc.name)}.pdf'));
+    final target = File(p.join(outDir.path, '${fileName ?? safeFileName(doc.name)}.pdf'));
     final path = target.path;
     await Isolate.run(() async {
       final bytes = await _buildPdf(images, title, paper);
@@ -94,10 +111,11 @@ class Exporter {
   Future<List<File>> jpgs(
     ScanDocument doc,
     Directory outDir, {
-    ExportQuality quality = ExportQuality.high,
+    ExportQuality quality = defaultQuality,
+    String? fileName,
   }) async {
     final sheets = sheetsOf(doc.pages);
-    final base = safeFileName(doc.name);
+    final base = fileName ?? safeFileName(doc.name);
     final digits = '${sheets.length}'.length;
     final files = <File>[];
     for (var i = 0; i < sheets.length; i++) {

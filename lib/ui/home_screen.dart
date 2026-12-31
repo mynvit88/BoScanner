@@ -7,6 +7,7 @@ import '../models/models.dart';
 import 'about_screen.dart';
 import 'common.dart';
 import 'document_screen.dart';
+import 'export_sheet.dart';
 import 'scan_flow.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -93,6 +94,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(_selected.clear);
   }
 
+  Future<void> _shareSelected(BuildContext button) async {
+    final docs = _selected.map(_lib.document).nonNulls.toList();
+    final sent = await shareDocuments(button, _lib, docs);
+    // Still selected after backing out, to try again.
+    if (sent && mounted) setState(_selected.clear);
+  }
+
   void _back() => setState(() {
     if (_selected.isNotEmpty) {
       _selected.clear();
@@ -128,7 +136,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
           floatingActionButton: _selected.isNotEmpty
-              ? null
+              ? Builder(
+                  builder: (button) => FloatingActionButton.extended(
+                    heroTag: 'share',
+                    onPressed: () => _shareSelected(button),
+                    icon: const Icon(Icons.ios_share),
+                    label: Text('Chia sẻ (${_selected.length})'),
+                  ),
+                )
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -331,7 +346,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
-              if (order >= 0) CircleAvatar(radius: 13, child: Text('${order + 1}')),
+              if (order >= 0)
+                CircleAvatar(radius: 13, child: Text('${order + 1}'))
+              else if (_selected.isEmpty)
+                Builder(
+                  builder: (button) => IconButton(
+                    tooltip: 'Chia sẻ',
+                    icon: const Icon(Icons.ios_share),
+                    onPressed: () => shareDocuments(button, _lib, [d]),
+                  ),
+                ),
             ],
           ),
         ),

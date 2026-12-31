@@ -169,7 +169,7 @@ class _CropScreenState extends State<CropScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Row(
             children: [
-              _tool(Icons.auto_fix_high, 'Tự động', _detecting ? null : _detect),
+              _tool(Icons.auto_fix_high, 'Tự động cắt', _detecting ? null : _detect),
               _tool(Icons.crop_free, 'Toàn ảnh', () => setState(() => _quad = Quad.full)),
               const Spacer(),
               FilledButton.icon(
@@ -184,11 +184,20 @@ class _CropScreenState extends State<CropScreen> {
     );
   }
 
-  Widget _tool(IconData icon, String label, VoidCallback? onTap) => TextButton.icon(
-    style: TextButton.styleFrom(foregroundColor: Colors.white),
+  Widget _tool(IconData icon, String label, VoidCallback? onTap) => TextButton(
+    style: TextButton.styleFrom(
+      foregroundColor: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+    ),
     onPressed: onTap,
-    icon: Icon(icon),
-    label: Text(label),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon),
+        const SizedBox(height: 2),
+        Text(label, style: const TextStyle(fontSize: 12)),
+      ],
+    ),
   );
 
   /// Magnifier in the opposite corner, since the finger hides the paper edge.

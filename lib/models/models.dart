@@ -19,7 +19,7 @@ class PageEdit {
   const PageEdit({
     required this.quad,
     this.turns = 0,
-    this.filter = PageFilter.magic,
+    this.filter = PageFilter.original,
     this.kind = PageKind.document,
   });
 

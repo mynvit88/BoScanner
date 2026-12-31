@@ -46,6 +46,27 @@ void main() {
     expect(images(), 6);
   });
 
+  test('new pages start with the original colours, cut to the page', () async {
+    final x = await lib.preparePhoto(photo);
+    expect(x.edit.filter, PageFilter.original);
+    expect(x.detected, isTrue);
+    expect(x.edit.quad.area, closeTo(samplePose.area, .02));
+    final blank = cv.Mat.fromScalar(800, 600, cv.MatType.CV_8UC3, bgr(120, 120, 120));
+    expect((await lib.preparePhoto(saveJpeg(tmp, 'blank', blank))).detected, isFalse);
+  });
+
+  test('automatic capture is remembered; older indexes lack it', () async {
+    expect(lib.autoCapture, isFalse);
+    await lib.setAutoCapture(true);
+    expect((await Library.open(lib.root)).autoCapture, isTrue);
+    final index = File('${lib.root.path}/index.json');
+    final old = jsonDecode(index.readAsStringSync()) as Map<String, dynamic>
+      ..remove('autoCapture');
+    index.writeAsStringSync(jsonEncode(old));
+    expect((await Library.open(lib.root)).autoCapture, isFalse);
+    expect(lib.root.listSync().any((f) => f.path.contains('damaged')), isFalse);
+  });
+
   test('a damaged index falls back to the previous one', () async {
     await lib.createFolder('A');
     await lib.createFolder('B');

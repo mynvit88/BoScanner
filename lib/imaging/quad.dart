@@ -70,6 +70,11 @@ class Quad {
     return a.abs() / 2;
   }
 
+  /// Largest distance between matching corners.
+  double distanceTo(Quad other) => [
+    for (var i = 0; i < 4; i++) (points[i] - other.points[i]).distance,
+  ].reduce(math.max);
+
   /// True when every corner turns the same way, i.e. the crop is usable.
   bool get isConvex {
     final p = points;
@@ -77,6 +82,20 @@ class Quad {
       final a = p[(i + 1) % 4] - p[i];
       final b = p[(i + 2) % 4] - p[(i + 1) % 4];
       if (a.dx * b.dy - a.dy * b.dx <= 1e-6) return false;
+    }
+    return true;
+  }
+
+  /// True when the page is seen nearly straight on: opposite sides look equally
+  /// long and the corners square. Call on a quad in pixel coordinates.
+  bool get isFrontal {
+    final p = points;
+    final side = [for (var i = 0; i < 4; i++) p[(i + 1) % 4] - p[i]];
+    for (var i = 0; i < 4; i++) {
+      final a = side[i], next = side[(i + 1) % 4], opposite = side[(i + 2) % 4];
+      if (a.distance < opposite.distance * .85) return false;
+      final cos = (a.dx * next.dx + a.dy * next.dy) / (a.distance * next.distance);
+      if (cos.abs() > .2) return false;
     }
     return true;
   }
